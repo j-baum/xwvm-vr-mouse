@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>XwvmVrMouse</AssemblyName>
+    <Version>0.5.2</Version>
+    <XwvmDir Condition="'$(XwvmDir)' == ''">$(XWVM_DIR)</XwvmDir>
+    <GameManaged>$(XwvmDir)/xwvm_Data/Managed</GameManaged>
+    <BepInExCore Condition="'$(BepInExCore)' == ''">$(MSBuildThisFileDirectory)../../plugin/BepInEx/core</BepInExCore>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="BepInEx.Core" HintPath="$(BepInExCore)/BepInEx.Core.dll" Private="false" />
+    <Reference Include="BepInEx.Unity.Mono" HintPath="$(BepInExCore)/BepInEx.Unity.Mono.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(BepInExCore)/0Harmony.dll" Private="false" />
+    <Reference Include="Assembly-CSharp" HintPath="$(GameManaged)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="XwvmCommon" HintPath="$(GameManaged)/XwvmCommon.dll" Private="false" />
+    <Reference Include="XwvmModableAssets" HintPath="$(GameManaged)/XwvmModableAssets.dll" Private="false" />
+    <Reference Include="Rewired_Core" HintPath="$(GameManaged)/Rewired_Core.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(GameManaged)/UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(GameManaged)/UnityEngine.InputLegacyModule.dll" Private="false" />
+    <Reference Include="UnityEngine.PhysicsModule" HintPath="$(GameManaged)/UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="Unity.XR.Interaction.Toolkit" HintPath="$(GameManaged)/Unity.XR.Interaction.Toolkit.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(GameManaged)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(GameManaged)/UnityEngine.UIModule.dll" Private="false" />
+  </ItemGroup>
+  <Target Name="CheckXwvmDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(XwvmDir)' == ''" Text="Set XwvmDir to the folder containing xwvm.exe." />
+    <Error Condition="!Exists('$(GameManaged)/Assembly-CSharp.dll')" Text="XwvmDir does not point to an XWVM installation: $(GameManaged)/Assembly-CSharp.dll was not found." />
+  </Target>
+</Project>
