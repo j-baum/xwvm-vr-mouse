@@ -1,13 +1,8 @@
 # Third-party notices
 
-The install bundle includes BepInEx 6.0.0-be.793 (`dbc82f0`) and its dependencies,
-plus UnityDoorstop 4.6.0. Their license texts are in the `licenses` directory.
-
-`plugin/BepInEx/core/BepInEx.Core.dll` is modified from the BepInEx build. On
-17 November 2026, two configuration defaults were changed so BepInEx reads its
-configuration without automatically creating or rewriting files. Explicit calls
-to `ConfigFile.Save()` still work. The reproducible transformation is in
-[`source/loader-readonly/Program.cs`](source/loader-readonly/Program.cs).
+The install bundle includes the official BepInEx 6.0.0-be.793 (`dbc82f0`) files
+and their dependencies, plus UnityDoorstop 4.6.0. Their license texts are in the
+`licenses` directory.
 
 Sources:
 
