@@ -43,24 +43,25 @@ Visual Studio can also open and build `XwvmVrMouse.csproj`, provided the
 
 The release version is set by the `<Version>` value in
 `source/plugin/XwvmVrMouse.csproj`. It is not incremented automatically. Before
-building a new release, change that value. You must also type the same version
-number in the packaging command; the script does not read it from the project.
+building a new release, change that value; both the compiled plugin and the
+packaging script read it from the project file.
 
 After building successfully, run this from the repository folder in Command Prompt:
 
 ```cmd
-tools\package-release.cmd 1.0.0
+tools\package-release.cmd
 ```
 
-`1.0.0` is the version number used in the ZIP filename. The script does not
-compile the plugin, so the build command above must succeed first. It then:
+The script does not compile the plugin, so the build command above must succeed
+first. It verifies that the built `XwvmVrMouse.dll` matches `<Version>` in
+`XwvmVrMouse.csproj`, then:
 
 1. Copies the newly built `XwvmVrMouse.dll` into the `plugin` installation layout.
 2. Adds the README, third-party notices and licenses.
 3. Creates the complete release ZIP at:
 
 ```text
-dist/XWVM-VR-Mouse-1.0.0.zip
+dist/XWVM-VR-Mouse-<VERSION>.zip
 ```
 
 ## Publishing the GitHub release
@@ -76,8 +77,9 @@ git push origin main v1.0.0
 ```
 
 Pushing a tag whose name starts with `v` runs the GitHub release workflow defined in `.github\workflows\release.yml`. The
-workflow creates the ZIP from the tagged files and publishes it as a GitHub
-release.
+workflow verifies that the tag and bundled DLL match `<Version>` in
+`source/plugin/XwvmVrMouse.csproj`, creates the ZIP from the tagged files, and
+publishes it as a GitHub release.
 
 
 

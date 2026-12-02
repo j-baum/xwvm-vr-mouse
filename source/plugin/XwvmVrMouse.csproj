@@ -25,6 +25,24 @@
     <Reference Include="UnityEngine.UI" HintPath="$(GameManaged)/UnityEngine.UI.dll" Private="false" />
     <Reference Include="UnityEngine.UIModule" HintPath="$(GameManaged)/UnityEngine.UIModule.dll" Private="false" />
   </ItemGroup>
+  <Target Name="GeneratePluginInfo" BeforeTargets="CoreCompile" DependsOnTargets="PrepareForBuild">
+    <PropertyGroup>
+      <_PluginInfoFile>$(IntermediateOutputPath)PluginInfo.g.cs</_PluginInfoFile>
+    </PropertyGroup>
+    <ItemGroup>
+      <_PluginInfoLines Include="// &lt;auto-generated /&gt;" />
+      <_PluginInfoLines Include="namespace XwvmVrMouse%3B" />
+      <_PluginInfoLines Include="internal static class PluginInfo" />
+      <_PluginInfoLines Include="{" />
+      <_PluginInfoLines Include="    internal const string Version = &quot;$(Version)&quot;%3B" />
+      <_PluginInfoLines Include="}" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_PluginInfoFile)" Lines="@(_PluginInfoLines)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_PluginInfoFile)" />
+      <FileWrites Include="$(_PluginInfoFile)" />
+    </ItemGroup>
+  </Target>
   <Target Name="CheckXwvmDir" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="'$(XwvmDir)' == ''" Text="Set XwvmDir to the folder containing xwvm.exe." />
     <Error Condition="!Exists('$(GameManaged)/Assembly-CSharp.dll')" Text="XwvmDir does not point to an XWVM installation: $(GameManaged)/Assembly-CSharp.dll was not found." />

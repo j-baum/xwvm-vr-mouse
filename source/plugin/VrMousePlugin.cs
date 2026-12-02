@@ -13,7 +13,7 @@ using Xwvm.Input;
 
 namespace XwvmVrMouse;
 
-[BepInPlugin(PluginId, "XWVM VR Mouse", "1.0.0")]
+[BepInPlugin(PluginId, "XWVM VR Mouse", PluginInfo.Version)]
 [BepInProcess("xwvm.exe")]
 [DefaultExecutionOrder(-10000)]
 public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
