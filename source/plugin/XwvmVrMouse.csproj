@@ -3,7 +3,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>latest</LangVersion>
     <AssemblyName>XwvmVrMouse</AssemblyName>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <XwvmDir Condition="'$(XwvmDir)' == ''">$(XWVM_DIR)</XwvmDir>
     <GameManaged>$(XwvmDir)/xwvm_Data/Managed</GameManaged>
     <BepInExCore Condition="'$(BepInExCore)' == ''">$(MSBuildThisFileDirectory)../../plugin/BepInEx/core</BepInExCore>

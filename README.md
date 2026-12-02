@@ -27,7 +27,7 @@ You need:
 Build from the repository folder in Command Prompt:
 
 ```cmd
-dotnet build source/plugin/XwvmVrMouse.csproj -c Release -p:XwvmDir="C:\path\to\XWVM"
+dotnet build source/plugin/XwvmVrMouse.csproj -c Release -p:XwvmDir="C:\Program Files (x86)\XWVM"
 ```
 
 The compiled plugin will be written to:
@@ -66,20 +66,31 @@ dist/XWVM-VR-Mouse-<VERSION>.zip
 
 ## Publishing the GitHub release
 
-After the ZIP has been tested, commit the release changes, create the tag and
-push both `main` and the tag:
+After the ZIP has been tested, stage and commit the release changes, create the
+tag, and push both `main` and the tag:
 
 ```cmd
 git add .
-git commit -m "Release v1.0.0"
+git commit
 git tag v1.0.0
 git push origin main v1.0.0
 ```
 
-Pushing a tag whose name starts with `v` runs the GitHub release workflow defined in `.github\workflows\release.yml`. The
-workflow verifies that the tag and bundled DLL match `<Version>` in
+`git commit` (without `-m`) opens your editor so you can write multi-line
+release notes—put a short summary on line 1, a blank line on line 2, and `- `
+bullet points below:
+
+```text
+Release v1.0.0: short summary
+
+- First change
+- Second change
+```
+
+Pushing a tag whose name starts with `v` runs `.github\workflows\release.yml`.
+The workflow verifies that the tag and bundled DLL match `<Version>` in
 `source/plugin/XwvmVrMouse.csproj`, creates the ZIP from the tagged files, and
-publishes it as a GitHub release.
+publishes the GitHub release using that commit's message as the release notes.
 
 
 

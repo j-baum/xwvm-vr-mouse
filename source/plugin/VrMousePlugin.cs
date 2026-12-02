@@ -1,14 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using BepInEx;
 using BepInEx.Unity.Mono;
 using Common;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 using UnityEngine.XR.Interaction.Toolkit.UI;
+using Xwvm.Cockpit.CockpitInteractables;
 using Xwvm.Input;
 
 namespace XwvmVrMouse;
@@ -21,9 +24,29 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
     public const string PluginId = "jb.xwvm.vrmouse";
     private const float CursorWidth = 28f;
     private const float SurfaceOffset = 0.002f;
+    private const float DefaultCursorDistance = 3f;
+    private const float MinCursorDistance = 0.25f;
+    private const float SwitchAssistRadius = 0.008f;
+    private const float SwitchAssistMaxDistance = 2.5f;
+    private const float CockpitHoverScale = 1.25f;
+    private const int CursorRenderQueue = 3100;
+    private static readonly Color CockpitHoverColor = new Color(0.45f, 1f, 0.55f, 1f);
     private static readonly FieldInfo CursorCanvasField = AccessTools.Field(typeof(PlayerCameraAssembly), "cursorCanvas");
     private static readonly FieldInfo CursorImageField = AccessTools.Field(typeof(XwvmRewiredInputProvider), "softwareCursorImage");
     private static readonly FieldInfo TriggerInteractionField = AccessTools.Field(typeof(TrackedDevicePhysicsRaycaster), "m_RaycastTriggerInteraction");
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetCursorPos(int x, int y);
 
     internal static VrMousePlugin Instance;
     private Harmony harmony;
@@ -33,6 +56,7 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
     private Image originalCursorImage;
     private Canvas cursorCanvas;
     private Image cursorImage;
+    private Material cursorMaterial;
     private TrackedDevicePhysicsRaycaster physicsRaycaster;
     private bool addedPhysicsRaycaster;
     private bool physicsRaycasterWasEnabled;
@@ -44,6 +68,15 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
     private Ray mouseRay;
     private int mousePointerId = -1;
     private bool hasMouseRay;
+    private float fallbackCursorDistance = DefaultCursorDistance;
+    private float backgroundHitDistance;
+    private bool hasBackgroundHit;
+    private readonly RaycastHit[] assistHits = new RaycastHit[32];
+    private bool wasMouseVisible;
+    private bool hasSavedCursor;
+    private NativePoint savedOsCursor;
+    private Vector3 savedScreenPosition;
+    private bool useSavedScreenPositionOnce;
 
     private bool InVr => cameraAssembly != null && cameraAssembly.Mode == CameraMode.VR;
     private bool MouseVisible => originalCursorImage != null && originalCursorImage.isActiveAndEnabled && Application.isFocused;
@@ -138,19 +171,59 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
             viewFrame = camera.transform.parent;
             eyePosition = camera.transform.localPosition;
             eyeRotation = camera.transform.localRotation;
+            fallbackCursorDistance = DefaultCursorDistance;
+            hasBackgroundHit = false;
+            hasSavedCursor = false;
+            useSavedScreenPositionOnce = false;
         }
+    }
+
+    private void SyncSavedCursorPosition()
+    {
+        bool menuOpen = cameraAssembly != null && cameraAssembly.AnyMenuOpen();
+        if (menuOpen)
+        {
+            hasSavedCursor = false;
+            useSavedScreenPositionOnce = false;
+        }
+        bool mouseVisible = InVr && MouseVisible;
+        if (mouseVisible)
+        {
+            if (!wasMouseVisible)
+            {
+                if (hasSavedCursor && !menuOpen && Cursor.lockState == CursorLockMode.None)
+                {
+                    SetCursorPos(savedOsCursor.X, savedOsCursor.Y);
+                    useSavedScreenPositionOnce = true;
+                }
+            }
+            else if (!menuOpen && !useSavedScreenPositionOnce && Cursor.lockState == CursorLockMode.None && GetCursorPos(out NativePoint currentPoint))
+            {
+                savedOsCursor = currentPoint;
+                savedScreenPosition = Input.mousePosition;
+                hasSavedCursor = true;
+            }
+        }
+        else
+        {
+            useSavedScreenPositionOnce = false;
+        }
+        wasMouseVisible = mouseVisible;
     }
 
     // XRUIInputModule calls this through the same interface as XRRayInteractor.
     public void UpdateUIModel(ref TrackedDeviceModel model)
     {
+        SyncSavedCursorPosition();
         bool mouseDown = Input.GetMouseButton(0);
         model.raycastPoints.Clear();
         hasMouseRay = false;
         if (InVr && viewFrame != null && MouseVisible)
         {
             Camera camera = cameraAssembly.MainCamera;
-            Ray headRay = camera.ScreenPointToRay(Input.mousePosition);
+            Vector3 screenPos = useSavedScreenPositionOnce ? savedScreenPosition : Input.mousePosition;
+            useSavedScreenPositionOnce = false;
+            Ray headRay = camera.ScreenPointToRay(screenPos);
             Vector3 localDirection = camera.transform.InverseTransformDirection(headRay.direction);
             Quaternion fixedRotation = viewFrame.rotation * eyeRotation;
             mouseRay = new Ray(viewFrame.TransformPoint(eyePosition), fixedRotation * localDirection);
@@ -178,26 +251,133 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
         return found;
     }
 
+    private static bool HasPointerHandler(GameObject target)
+    {
+        return target != null && (ExecuteEvents.GetEventHandler<IPointerClickHandler>(target) != null || ExecuteEvents.GetEventHandler<IPointerDownHandler>(target) != null || ExecuteEvents.GetEventHandler<IPointerEnterHandler>(target) != null);
+    }
+
+    private static bool IsTriggerOnly(GameObject target)
+    {
+        if (target == null)
+        {
+            return true;
+        }
+        Collider[] colliders = target.GetComponents<Collider>();
+        if (colliders.Length == 0)
+        {
+            return false;
+        }
+        for (int index = 0; index < colliders.Length; index++)
+        {
+            if (colliders[index].enabled && !colliders[index].isTrigger)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private bool TryFindNearbyCockpitSwitch(out RaycastResult assistResult)
+    {
+        assistResult = default;
+        Camera camera = cameraAssembly != null ? cameraAssembly.MainCamera : null;
+        if (camera == null || physicsRaycaster == null)
+        {
+            return false;
+        }
+        int hitCount = physicsRaycaster.gameObject.scene.GetPhysicsScene().SphereCast(
+            mouseRay.origin,
+            SwitchAssistRadius,
+            mouseRay.direction,
+            assistHits,
+            SwitchAssistMaxDistance,
+            physicsRaycaster.eventMask,
+            QueryTriggerInteraction.UseGlobal);
+        bool found = false;
+        float bestRadialSqr = float.PositiveInfinity;
+        float bestAlongRay = float.PositiveInfinity;
+        RaycastHit bestHit = default;
+        Vector3 bestPoint = default;
+        for (int index = 0; index < hitCount; index++)
+        {
+            RaycastHit candidate = assistHits[index];
+            Collider collider = candidate.collider;
+            if (collider == null || !HasPointerHandler(collider.gameObject) || collider.GetComponentInParent<CockpitInteractable>() == null)
+            {
+                continue;
+            }
+            Vector3 point = candidate.distance > 0f ? candidate.point : collider.bounds.center;
+            float alongRay = Vector3.Dot(point - mouseRay.origin, mouseRay.direction);
+            if (alongRay <= 0f)
+            {
+                continue;
+            }
+            Vector3 rayPoint = mouseRay.GetPoint(alongRay);
+            float radialSqr = (point - rayPoint).sqrMagnitude;
+            if (!found || radialSqr < bestRadialSqr - 1e-6f || (Mathf.Abs(radialSqr - bestRadialSqr) <= 1e-6f && alongRay < bestAlongRay))
+            {
+                found = true;
+                bestRadialSqr = radialSqr;
+                bestAlongRay = alongRay;
+                bestHit = candidate;
+                bestPoint = point;
+            }
+        }
+        if (!found)
+        {
+            return false;
+        }
+        Vector2 screenPosition = camera.WorldToScreenPoint(bestPoint);
+        assistResult = new RaycastResult
+        {
+            gameObject = bestHit.collider.gameObject,
+            module = physicsRaycaster,
+            distance = Vector3.Distance(mouseRay.origin, bestPoint),
+            index = 0f,
+            depth = 0,
+            sortingLayer = 0,
+            sortingOrder = 0,
+            worldPosition = bestPoint,
+            worldNormal = bestHit.normal,
+            screenPosition = screenPosition,
+            displayIndex = (int)Display.RelativeMouseAt(screenPosition).z,
+        };
+        return true;
+    }
+
     private void FilterPhysicsBackground(PointerEventData eventData, List<RaycastResult> results)
     {
-        if (eventData.pointerId != mousePointerId || !(eventData is TrackedDeviceEventData))
+        if (eventData.pointerId != mousePointerId || !(eventData is TrackedDeviceEventData trackedEventData))
         {
             return;
         }
+        hasBackgroundHit = false;
+        backgroundHitDistance = float.PositiveInfinity;
         // XR object selection targets interactables, not every decorative mesh
         // collider. Keep the same distinction when bridging pointer handlers.
         for (int index = results.Count - 1; index >= 0; index--)
         {
             RaycastResult hit = results[index];
-            if (hit.module == physicsRaycaster && ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit.gameObject) == null && ExecuteEvents.GetEventHandler<IPointerDownHandler>(hit.gameObject) == null && ExecuteEvents.GetEventHandler<IPointerEnterHandler>(hit.gameObject) == null)
+            if (hit.module == physicsRaycaster && !HasPointerHandler(hit.gameObject))
             {
+                if (hit.distance >= MinCursorDistance && hit.distance <= DefaultCursorDistance && hit.distance < backgroundHitDistance && !IsTriggerOnly(hit.gameObject))
+                {
+                    hasBackgroundHit = true;
+                    backgroundHitDistance = hit.distance;
+                }
                 results.RemoveAt(index);
             }
+        }
+        if (results.Count == 0 && hasMouseRay && TryFindNearbyCockpitSwitch(out RaycastResult assistHit))
+        {
+            results.Add(assistHit);
+            trackedEventData.rayHitIndex = 1;
         }
     }
 
     private void LateUpdate()
     {
+        SyncSavedCursorPosition();
         TrackedDeviceModel model = TrackedDeviceModel.invalid;
         bool visible = InVr && MouseVisible && hasMouseRay && TryGetUIModel(out model);
         if (!visible)
@@ -211,7 +391,17 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
         // Use the final hit from Unity's raycasters and result sorting.
         RaycastResult hit = model.currentRaycast;
         EnsureCursor();
-        Vector3 point = hit.isValid ? hit.worldPosition : mouseRay.GetPoint(3f);
+        Vector3 point;
+        if (hit.isValid)
+        {
+            point = hit.worldPosition;
+            fallbackCursorDistance = Mathf.Clamp(Vector3.Distance(mouseRay.origin, point), MinCursorDistance, DefaultCursorDistance);
+        }
+        else
+        {
+            float targetDistance = hasBackgroundHit ? backgroundHitDistance : fallbackCursorDistance;
+            point = mouseRay.GetPoint(targetDistance);
+        }
         Quaternion rotation = viewFrame.rotation * eyeRotation;
         if (hit.isValid && hit.module is TrackedDeviceGraphicRaycaster graphicRaycaster)
         {
@@ -222,10 +412,15 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
         cursorCanvas.gameObject.layer = originalCursorCanvas.gameObject.layer;
         cursorImage.gameObject.layer = originalCursorCanvas.gameObject.layer;
         cursorImage.sprite = originalCursorImage.sprite;
-        cursorImage.color = originalCursorImage.color;
+        bool hoveringCockpitSwitch = hit.isValid && hit.gameObject != null && hit.gameObject.GetComponentInParent<CockpitInteractable>() != null;
+        Color baseColor = originalCursorImage.color;
+        cursorImage.color = hoveringCockpitSwitch
+            ? new Color(CockpitHoverColor.r, CockpitHoverColor.g, CockpitHoverColor.b, baseColor.a)
+            : baseColor;
         cursorImage.rectTransform.pivot = originalCursorImage.rectTransform.pivot;
         float distance = Vector3.Distance(mouseRay.origin, point);
-        float width = 2f * distance * Mathf.Tan(cameraAssembly.MainCamera.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, Screen.height) * CursorWidth * ConfigurationManager.Configuration.mouseCursorScale;
+        float hoverScale = hoveringCockpitSwitch ? CockpitHoverScale : 1f;
+        float width = 2f * distance * Mathf.Tan(cameraAssembly.MainCamera.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, Screen.height) * CursorWidth * ConfigurationManager.Configuration.mouseCursorScale * hoverScale;
         Sprite sprite = originalCursorImage.sprite;
         float aspect = sprite != null && sprite.rect.width > 0f ? sprite.rect.height / sprite.rect.width : 1f;
         cursorImage.rectTransform.sizeDelta = new Vector2(width, width * aspect);
@@ -247,6 +442,16 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
             imageObject.transform.SetParent(canvasObject.transform, false);
             cursorImage = imageObject.GetComponent<Image>();
             cursorImage.raycastTarget = false;
+            if (cursorImage.defaultMaterial != null)
+            {
+                cursorMaterial = new Material(cursorImage.defaultMaterial);
+                // World-space UI defaults to depth-testing against scene geometry,
+                // which hides the cursor behind the nearby 3D cockpit mesh.
+                // Stay within HDRP's k_RenderQueue_AllTransparent upper bound (3100).
+                cursorMaterial.SetInt("unity_GUIZTestMode", (int)CompareFunction.Always);
+                cursorMaterial.renderQueue = CursorRenderQueue;
+                cursorImage.material = cursorMaterial;
+            }
         }
     }
 
@@ -276,9 +481,19 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
             cursorCanvas = null;
             cursorImage = null;
         }
+        if (cursorMaterial != null)
+        {
+            Destroy(cursorMaterial);
+            cursorMaterial = null;
+        }
         viewFrame = null;
         mousePointerId = -1;
         hasMouseRay = false;
+        fallbackCursorDistance = DefaultCursorDistance;
+        hasBackgroundHit = false;
+        wasMouseVisible = false;
+        hasSavedCursor = false;
+        useSavedScreenPositionOnce = false;
     }
 
     private void OnDestroy()

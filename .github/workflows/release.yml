@@ -20,4 +20,4 @@ jobs:
         shell: cmd
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create %GITHUB_REF_NAME% dist\XWVM-VR-Mouse-%GITHUB_REF_NAME:~1%.zip --generate-notes --verify-tag
+        run: git show -s --format=%%B HEAD > "%TEMP%\release-notes.txt" && gh release create %GITHUB_REF_NAME% dist\XWVM-VR-Mouse-%GITHUB_REF_NAME:~1%.zip --notes-file "%TEMP%\release-notes.txt" --verify-tag

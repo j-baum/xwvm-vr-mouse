@@ -1,6 +1,9 @@
 @echo off
 setlocal
 
+set "REPO_ROOT=%~dp0.."
+for %%I in ("%REPO_ROOT%") do set "REPO_ROOT=%%~fI"
+
 set "EXPECTED_VERSION="
 set "USE_BUNDLED_DLL=0"
 
@@ -9,20 +12,17 @@ if "%~1"=="" goto args_done
 if /I "%~1"=="--use-bundled-dll" (
     if "%USE_BUNDLED_DLL%"=="1" goto usage
     set "USE_BUNDLED_DLL=1"
-    shift
+    shift /1
     goto parse_args
 )
 set "ARG=%~1"
 if "%ARG:~0,1%"=="-" goto usage
 if defined EXPECTED_VERSION goto usage
 set "EXPECTED_VERSION=%~1"
-shift
+shift /1
 goto parse_args
 
 :args_done
-set "REPO_ROOT=%~dp0.."
-for %%I in ("%REPO_ROOT%") do set "REPO_ROOT=%%~fI"
-
 set "CSPROJ_PATH=%REPO_ROOT%\source\plugin\XwvmVrMouse.csproj"
 set "BUILT_DLL=%REPO_ROOT%\source\plugin\bin\Release\netstandard2.1\XwvmVrMouse.dll"
 set "BUNDLED_DLL=%REPO_ROOT%\plugin\BepInEx\plugins\XwvmVrMouse\XwvmVrMouse.dll"
