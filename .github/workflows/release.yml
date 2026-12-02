@@ -14,10 +14,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Package
-        shell: pwsh
-        run: ./tools/package-release.ps1 -Version ($env:GITHUB_REF_NAME.TrimStart('v'))
+        shell: cmd
+        run: tools\package-release.cmd %GITHUB_REF_NAME:~1% --use-bundled-dll
       - name: Publish GitHub release
-        shell: pwsh
+        shell: cmd
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME (Get-ChildItem dist/*.zip).FullName --generate-notes --verify-tag
+        run: gh release create %GITHUB_REF_NAME% dist\XWVM-VR-Mouse-%GITHUB_REF_NAME:~1%.zip --generate-notes --verify-tag

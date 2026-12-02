@@ -3,7 +3,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>latest</LangVersion>
     <AssemblyName>XwvmVrMouse</AssemblyName>
-    <Version>0.5.2</Version>
+    <Version>1.0.0</Version>
     <XwvmDir Condition="'$(XwvmDir)' == ''">$(XWVM_DIR)</XwvmDir>
     <GameManaged>$(XwvmDir)/xwvm_Data/Managed</GameManaged>
     <BepInExCore Condition="'$(BepInExCore)' == ''">$(MSBuildThisFileDirectory)../../plugin/BepInEx/core</BepInExCore>
@@ -13,7 +13,7 @@
     <Reference Include="BepInEx.Core" HintPath="$(BepInExCore)/BepInEx.Core.dll" Private="false" />
     <Reference Include="BepInEx.Unity.Mono" HintPath="$(BepInExCore)/BepInEx.Unity.Mono.dll" Private="false" />
     <Reference Include="0Harmony" HintPath="$(BepInExCore)/0Harmony.dll" Private="false" />
-    <Reference Include="Assembly-CSharp" HintPath="$(GameManaged)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="Assembly-CSharp" HintPath="$(GameManaged)/Assembly-CSharp.dll" Private="false" ExternallyResolved="true" />
     <Reference Include="XwvmCommon" HintPath="$(GameManaged)/XwvmCommon.dll" Private="false" />
     <Reference Include="XwvmModableAssets" HintPath="$(GameManaged)/XwvmModableAssets.dll" Private="false" />
     <Reference Include="Rewired_Core" HintPath="$(GameManaged)/Rewired_Core.dll" Private="false" />
