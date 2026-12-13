@@ -57,6 +57,9 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
     private Canvas cursorCanvas;
     private Image cursorImage;
     private Material cursorMaterial;
+    private MeshRenderer bullseyeDot;
+    private Mesh dotMesh;
+    private Material dotMaterial;
     private TrackedDevicePhysicsRaycaster physicsRaycaster;
     private bool addedPhysicsRaycaster;
     private bool physicsRaycasterWasEnabled;
@@ -457,6 +460,18 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
 
     private void LeaveVr()
     {
+        if (bullseyeDot != null)
+        {
+            Destroy(bullseyeDot.gameObject);
+        }
+        if (dotMesh != null)
+        {
+            Destroy(dotMesh);
+        }
+        if (dotMaterial != null)
+        {
+            Destroy(dotMaterial);
+        }
         if (uiModule != null)
         {
             uiModule.finalizeRaycastResults -= FilterPhysicsBackground;
@@ -501,6 +516,95 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
         LeaveVr();
         harmony?.UnpatchSelf();
         Instance = null;
+    }
+
+    [HarmonyPatch(typeof(Xwvm.Cockpit.TargetingReticle), "SetDirectColor")]
+    private static class BullseyeDotPatch
+    {
+        private static readonly int UnlitColor = Shader.PropertyToID("_UnlitColor");
+
+        private static void Postfix(MeshRenderer ___mainBodyRenderer, Color ___offColor, Color ___onColor, Color color)
+        {
+            if (Instance == null || !Instance.InVr || ___mainBodyRenderer == null)
+            {
+                return;
+            }
+
+            // Only tint the idle reticle. XWVM controls the alpha and all firing and lock cues.
+            ___offColor.a = color.a;
+            bool show = color == ___offColor &&
+                ConfigurationManager.Configuration.gameplayConfiguration.weaponConvergenceMode == GameplayConfiguration.WeaponConvergenceMode.Bullseye;
+            if (!show)
+            {
+                if (Instance.bullseyeDot != null && Instance.bullseyeDot.transform.parent == ___mainBodyRenderer.transform)
+                {
+                    Instance.bullseyeDot.enabled = false;
+                }
+                return;
+            }
+
+            if (Instance.bullseyeDot == null || Instance.bullseyeDot.transform.parent != ___mainBodyRenderer.transform)
+            {
+                Instance.AttachBullseyeDot(___mainBodyRenderer);
+            }
+            if (Instance.bullseyeDot != null && Instance.bullseyeDot.transform.parent == ___mainBodyRenderer.transform)
+            {
+                ___onColor.a = color.a;
+                Instance.dotMaterial.SetColor(UnlitColor, ___onColor);
+                Instance.bullseyeDot.enabled = true;
+            }
+        }
+    }
+
+    private void AttachBullseyeDot(MeshRenderer body)
+    {
+        if (bullseyeDot != null)
+        {
+            bullseyeDot.enabled = false;
+        }
+        if (!body.TryGetComponent(out MeshFilter filter) || filter.sharedMesh == null ||
+            filter.sharedMesh.name != "Crosshair_X_Wing_A_Wing_TIE" || filter.sharedMesh.vertexCount != 60)
+        {
+            return;
+        }
+
+        if (dotMesh == null)
+        {
+            // This mesh is CPU-unreadable in game. Match its centre vertices 56–59 in local space.
+            const float r = 0.129000008f;
+            dotMesh = new Mesh { name = "Bullseye centre" };
+            dotMesh.vertices = new[] {
+                new Vector3(r, r, 0), new Vector3(r, -r, 0),
+                new Vector3(-r, -r, 0), new Vector3(-r, r, 0)
+            };
+            dotMesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            dotMaterial = new Material(body.sharedMaterial);
+        }
+        if (bullseyeDot == null)
+        {
+            GameObject dot = new GameObject("Bullseye centre", typeof(MeshFilter), typeof(MeshRenderer));
+            dot.GetComponent<MeshFilter>().sharedMesh = dotMesh;
+            bullseyeDot = dot.GetComponent<MeshRenderer>();
+            bullseyeDot.sharedMaterial = dotMaterial;
+            bullseyeDot.shadowCastingMode = ShadowCastingMode.Off;
+        }
+        bullseyeDot.transform.SetParent(body.transform, false);
+        bullseyeDot.gameObject.layer = body.gameObject.layer;
+        bullseyeDot.sortingLayerID = body.sortingLayerID;
+        bullseyeDot.sortingOrder = body.sortingOrder + 1;
+    }
+
+    [HarmonyPatch(typeof(Xwvm.UI.PlayerShipController), "ApplyOverTheShoulderCockpitMode")]
+    private static class OverTheShoulderHudPatch
+    {
+        private static void Postfix(Cockpit.CockpitInstruments ___instruments)
+        {
+            // This view reuses cockpit instruments. The next camera switch restores them.
+            if (Instance != null && Instance.InVr && ___instruments != null)
+            {
+                ___instruments.SetActive(false);
+            }
+        }
     }
 
     [HarmonyPatch(typeof(PlayerCameraAssembly), "SetVRHandControlsEnabled")]
