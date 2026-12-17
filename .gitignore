@@ -4,3 +4,4 @@ dist/
 local/
 *.user
 *.suo
+.chat-history

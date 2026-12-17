@@ -42,6 +42,21 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
         public int Y;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetActiveWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr window, out NativeRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr window, ref NativePoint point);
+
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out NativePoint point);
 
@@ -57,6 +72,20 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
     private Canvas cursorCanvas;
     private Image cursorImage;
     private Material cursorMaterial;
+    private Canvas fileBrowserCanvas;
+    private CanvasScaler fileBrowserScaler;
+    private GraphicRaycaster fileBrowserGraphicRaycaster;
+    private TrackedDeviceGraphicRaycaster fileBrowserTrackedRaycaster;
+    private bool addedFileBrowserTrackedRaycaster;
+    private bool fileBrowserAdapted;
+    private RenderMode fileBrowserOriginalRenderMode;
+    private Camera fileBrowserOriginalWorldCamera;
+    private int fileBrowserOriginalSortingLayerId;
+    private int fileBrowserOriginalSortingOrder;
+    private bool fileBrowserOriginalScalerEnabled;
+    private bool fileBrowserOriginalRaycasterEnabled;
+    private Vector2 fileBrowserOriginalSize;
+    private Vector3 fileBrowserOriginalScale;
     private MeshRenderer bullseyeDot;
     private Mesh dotMesh;
     private Material dotMaterial;
@@ -80,6 +109,7 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
     private NativePoint savedOsCursor;
     private Vector3 savedScreenPosition;
     private bool useSavedScreenPositionOnce;
+    private bool centerCursorOnShow;
 
     private bool InVr => cameraAssembly != null && cameraAssembly.Mode == CameraMode.VR;
     private bool MouseVisible => originalCursorImage != null && originalCursorImage.isActiveAndEnabled && Application.isFocused;
@@ -168,7 +198,7 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
         originalCursorCanvas.enabled = false;
 
         Transform anchor = cameraAssembly.anchor == null ? null : cameraAssembly.anchor.transform;
-        if (viewFrame == null || anchor != cameraAnchor)
+        if (viewFrame == null || viewFrame != camera.transform.parent || anchor != cameraAnchor)
         {
             cameraAnchor = anchor;
             viewFrame = camera.transform.parent;
@@ -178,6 +208,10 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
             hasBackgroundHit = false;
             hasSavedCursor = false;
             useSavedScreenPositionOnce = false;
+            if (fileBrowserAdapted && fileBrowserCanvas != null && SimpleFileBrowser.FileBrowser.IsOpen)
+            {
+                PositionFileBrowserCanvas((RectTransform)fileBrowserCanvas.transform);
+            }
         }
     }
 
@@ -225,6 +259,12 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
         {
             Camera camera = cameraAssembly.MainCamera;
             Vector3 screenPos = useSavedScreenPositionOnce ? savedScreenPosition : Input.mousePosition;
+            if (centerCursorOnShow && Cursor.lockState != CursorLockMode.Locked && CenterWindowCursor())
+            {
+                // Unity's mousePosition still contains the pre-warp coordinates this frame.
+                screenPos = new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0f);
+                centerCursorOnShow = false;
+            }
             useSavedScreenPositionOnce = false;
             Ray headRay = camera.ScreenPointToRay(screenPos);
             Vector3 localDirection = camera.transform.InverseTransformDirection(headRay.direction);
@@ -252,6 +292,17 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
         model = TrackedDeviceModel.invalid;
         bool found = uiModule != null && uiModule.GetTrackedDeviceModel(this, out model);
         return found;
+    }
+
+    private static bool CenterWindowCursor()
+    {
+        IntPtr window = GetActiveWindow();
+        if (window == IntPtr.Zero || !GetClientRect(window, out NativeRect rect) || rect.Right <= 0 || rect.Bottom <= 0)
+        {
+            return false;
+        }
+        NativePoint center = new NativePoint { X = rect.Right / 2, Y = rect.Bottom / 2 };
+        return ClientToScreen(window, ref center) && SetCursorPos(center.X, center.Y);
     }
 
     private static bool HasPointerHandler(GameObject target)
@@ -460,6 +511,7 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
 
     private void LeaveVr()
     {
+        RestoreFileBrowser();
         if (bullseyeDot != null)
         {
             Destroy(bullseyeDot.gameObject);
@@ -502,6 +554,7 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
             cursorMaterial = null;
         }
         viewFrame = null;
+        centerCursorOnShow = false;
         mousePointerId = -1;
         hasMouseRay = false;
         fallbackCursorDistance = DefaultCursorDistance;
@@ -516,6 +569,179 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
         LeaveVr();
         harmony?.UnpatchSelf();
         Instance = null;
+    }
+
+    private void ConfigureFileBrowserForVr(Canvas canvas, RectTransform rectTransform, RectTransform windowTR)
+    {
+        if (canvas == null || rectTransform == null || cameraAssembly == null)
+        {
+            return;
+        }
+        Camera camera = cameraAssembly.MainCamera;
+        if (camera == null)
+        {
+            return;
+        }
+
+        if (!fileBrowserAdapted || fileBrowserCanvas != canvas)
+        {
+            fileBrowserCanvas = canvas;
+            fileBrowserScaler = canvas.GetComponent<CanvasScaler>();
+            fileBrowserGraphicRaycaster = canvas.GetComponent<GraphicRaycaster>();
+            fileBrowserTrackedRaycaster = canvas.GetComponent<TrackedDeviceGraphicRaycaster>();
+            addedFileBrowserTrackedRaycaster = fileBrowserTrackedRaycaster == null;
+            fileBrowserOriginalRenderMode = canvas.renderMode;
+            fileBrowserOriginalWorldCamera = canvas.worldCamera;
+            fileBrowserOriginalSortingLayerId = canvas.sortingLayerID;
+            fileBrowserOriginalSortingOrder = canvas.sortingOrder;
+            fileBrowserOriginalScalerEnabled = fileBrowserScaler != null && fileBrowserScaler.enabled;
+            fileBrowserOriginalRaycasterEnabled = fileBrowserGraphicRaycaster != null && fileBrowserGraphicRaycaster.enabled;
+            fileBrowserOriginalSize = rectTransform.sizeDelta;
+            fileBrowserOriginalScale = rectTransform.localScale;
+            fileBrowserAdapted = true;
+        }
+
+        Vector2 canvasSize = fileBrowserScaler != null &&
+            fileBrowserScaler.uiScaleMode == CanvasScaler.ScaleMode.ScaleWithScreenSize &&
+            fileBrowserScaler.referenceResolution.x > 0f &&
+            fileBrowserScaler.referenceResolution.y > 0f
+            ? fileBrowserScaler.referenceResolution
+            : new Vector2(1280f, 720f);
+
+        if (fileBrowserScaler != null)
+        {
+            fileBrowserScaler.enabled = false;
+        }
+        if (fileBrowserGraphicRaycaster != null)
+        {
+            fileBrowserGraphicRaycaster.enabled = false;
+        }
+        if (fileBrowserTrackedRaycaster == null)
+        {
+            fileBrowserTrackedRaycaster = canvas.gameObject.AddComponent<TrackedDeviceGraphicRaycaster>();
+        }
+        fileBrowserTrackedRaycaster.enabled = true;
+
+        canvas.renderMode = RenderMode.WorldSpace;
+        canvas.worldCamera = camera;
+        if (originalCursorCanvas != null)
+        {
+            canvas.sortingLayerID = originalCursorCanvas.sortingLayerID;
+        }
+        canvas.sortingOrder = Math.Min(fileBrowserOriginalSortingOrder, 32000);
+
+        rectTransform.sizeDelta = canvasSize;
+        PositionFileBrowserCanvas(rectTransform);
+        if (windowTR != null)
+        {
+            windowTR.anchoredPosition = Vector2.zero;
+        }
+        GeneralManager.xwvmInputProvider?.SetCursorVisible(true);
+    }
+
+    private void PositionFileBrowserCanvas(RectTransform rectTransform)
+    {
+        Camera camera = cameraAssembly != null ? cameraAssembly.MainCamera : null;
+        if (rectTransform == null || camera == null)
+        {
+            return;
+        }
+
+        const float distance = 1.8f;
+        float frustumHeight = 2f * distance * Mathf.Tan(camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
+        float frustumWidth = frustumHeight * ((float)Screen.width / Mathf.Max(1, Screen.height));
+        float canvasAspect = rectTransform.sizeDelta.x / Mathf.Max(1f, rectTransform.sizeDelta.y);
+        float worldHeight = Mathf.Min(0.9f, frustumHeight * 0.7f, (frustumWidth * 0.7f) / canvasAspect);
+
+        float scale = worldHeight / Mathf.Max(1f, rectTransform.sizeDelta.y);
+        rectTransform.localScale = new Vector3(scale, scale, scale);
+
+        Vector3 origin = viewFrame != null ? viewFrame.TransformPoint(eyePosition) : camera.transform.position;
+        Quaternion rotation = viewFrame != null ? viewFrame.rotation * eyeRotation : camera.transform.rotation;
+        rectTransform.SetPositionAndRotation(origin + rotation * Vector3.forward * distance, rotation);
+    }
+
+    private void RestoreFileBrowser()
+    {
+        if (!fileBrowserAdapted)
+        {
+            return;
+        }
+        if (fileBrowserCanvas != null)
+        {
+            fileBrowserCanvas.renderMode = fileBrowserOriginalRenderMode;
+            fileBrowserCanvas.worldCamera = fileBrowserOriginalWorldCamera;
+            fileBrowserCanvas.sortingLayerID = fileBrowserOriginalSortingLayerId;
+            fileBrowserCanvas.sortingOrder = fileBrowserOriginalSortingOrder;
+            RectTransform rectTransform = (RectTransform)fileBrowserCanvas.transform;
+            rectTransform.sizeDelta = fileBrowserOriginalSize;
+            rectTransform.localScale = fileBrowserOriginalScale;
+        }
+        if (fileBrowserScaler != null)
+        {
+            fileBrowserScaler.enabled = fileBrowserOriginalScalerEnabled;
+        }
+        if (fileBrowserGraphicRaycaster != null)
+        {
+            fileBrowserGraphicRaycaster.enabled = fileBrowserOriginalRaycasterEnabled;
+        }
+        if (fileBrowserTrackedRaycaster != null)
+        {
+            if (addedFileBrowserTrackedRaycaster)
+            {
+                Destroy(fileBrowserTrackedRaycaster);
+            }
+            else
+            {
+                fileBrowserTrackedRaycaster.enabled = false;
+            }
+            fileBrowserTrackedRaycaster = null;
+        }
+        fileBrowserCanvas = null;
+        fileBrowserScaler = null;
+        fileBrowserGraphicRaycaster = null;
+        addedFileBrowserTrackedRaycaster = false;
+        fileBrowserAdapted = false;
+    }
+
+    [HarmonyPatch(typeof(SimpleFileBrowser.FileBrowser), "Show", typeof(string), typeof(string))]
+    private static class FileBrowserVrPatch
+    {
+        private static void Postfix(Canvas ___canvas, RectTransform ___rectTransform, RectTransform ___windowTR)
+        {
+            if (Instance == null)
+            {
+                return;
+            }
+            if (Instance.InVr)
+            {
+                Instance.ConfigureFileBrowserForVr(___canvas, ___rectTransform, ___windowTR);
+            }
+            else
+            {
+                Instance.RestoreFileBrowser();
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(PlayerCameraAssembly), "ApplyXrStageToGameSpaceOffset")]
+    private static class RecenterMousePatch
+    {
+        private static void Postfix(PlayerCameraAssembly __instance)
+        {
+            if (Instance == null || Instance.cameraAssembly != __instance || !Instance.InVr)
+            {
+                return;
+            }
+
+            // XWVM moves the XR origin without changing the camera anchor. Capture the
+            // new eye pose on the next Update, after XWVM has repositioned the menu.
+            Instance.viewFrame = null;
+            Instance.hasMouseRay = false;
+            Instance.hasSavedCursor = false;
+            Instance.useSavedScreenPositionOnce = false;
+            Instance.centerCursorOnShow = true;
+        }
     }
 
     [HarmonyPatch(typeof(Xwvm.Cockpit.TargetingReticle), "SetDirectColor")]
@@ -599,10 +825,24 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
     {
         private static void Postfix(Cockpit.CockpitInstruments ___instruments)
         {
-            // This view reuses cockpit instruments. The next camera switch restores them.
-            if (Instance != null && Instance.InVr && ___instruments != null)
+            // Respect XWVM's "Exterior HUD" setting in VR over-the-shoulder mode too.
+            if (Instance != null && Instance.InVr && ___instruments != null &&
+                !ConfigurationManager.Configuration.gameplayConfiguration.showHudWithExteriorCamera)
             {
                 ___instruments.SetActive(false);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(Xwvm.UI.PlayerShipController), "SetGameplayConfig")]
+    private static class OverTheShoulderHudConfigPatch
+    {
+        private static void Postfix(CameraCockpitMode ___cockpitMode, Cockpit.CockpitInstruments ___instruments, GameplayConfiguration config)
+        {
+            if (Instance != null && Instance.InVr && ___cockpitMode == CameraCockpitMode.OverTheShoulder &&
+                ___instruments != null && config != null)
+            {
+                ___instruments.SetActive(config.showHudWithExteriorCamera);
             }
         }
     }

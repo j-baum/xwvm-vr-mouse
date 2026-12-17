@@ -1,6 +1,10 @@
 # XWVM VR Mouse
 
-Disables the VR controller pointers in XWVM and makes the normal mouse cursor work in VR.
+Disables VR controller pointers in XWVM and makes the normal mouse work in VR, along with a few VR quality-of-life tweaks:
+
+- Mouse control across VR menus, clickable 3D cockpit switches, and the Film Room file picker (with VR recenter support).
+- Applies XWVM's **Exterior HUD** setting to VR over-the-shoulder view.
+- Highlights the targeting reticle centre dot in VR when weapon convergence is enabled.
 
 ## Install
 

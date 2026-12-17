@@ -3,7 +3,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>latest</LangVersion>
     <AssemblyName>XwvmVrMouse</AssemblyName>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <XwvmDir Condition="'$(XwvmDir)' == ''">$(XWVM_DIR)</XwvmDir>
     <GameManaged>$(XwvmDir)/xwvm_Data/Managed</GameManaged>
     <BepInExCore Condition="'$(BepInExCore)' == ''">$(MSBuildThisFileDirectory)../../plugin/BepInEx/core</BepInExCore>
@@ -17,6 +17,7 @@
     <Reference Include="XwvmCommon" HintPath="$(GameManaged)/XwvmCommon.dll" Private="false" />
     <Reference Include="XwvmModableAssets" HintPath="$(GameManaged)/XwvmModableAssets.dll" Private="false" />
     <Reference Include="Rewired_Core" HintPath="$(GameManaged)/Rewired_Core.dll" Private="false" />
+    <Reference Include="SimpleFileBrowser.Runtime" HintPath="$(GameManaged)/SimpleFileBrowser.Runtime.dll" Private="false" />
     <Reference Include="UnityEngine" HintPath="$(GameManaged)/UnityEngine.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)/UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(GameManaged)/UnityEngine.InputLegacyModule.dll" Private="false" />
