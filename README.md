@@ -5,6 +5,7 @@ Disables VR controller pointers in XWVM and makes the normal mouse work in VR, a
 - Mouse control across VR menus, clickable 3D cockpit switches, and the Film Room file picker (with VR recenter support).
 - Applies XWVM's **Exterior HUD** setting to VR over-the-shoulder view.
 - Highlights the targeting reticle centre dot in VR when weapon convergence is enabled.
+- Stabilizes the VR target selection box so it stays aligned to your ship instead of rotating with your head.
 
 ## Install
 
@@ -74,7 +75,7 @@ After the ZIP has been tested, stage and commit the release changes, create the
 tag, and push both `main` and the tag:
 
 ```cmd
-git add .
+git add -A
 git commit
 git tag v1.0.0
 git push origin main v1.0.0

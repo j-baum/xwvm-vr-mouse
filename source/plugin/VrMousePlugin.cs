@@ -820,6 +820,39 @@ public sealed class VrMousePlugin : BaseUnityPlugin, IUIInteractor
         bullseyeDot.sortingOrder = body.sortingOrder + 1;
     }
 
+    [HarmonyPatch(typeof(Xwvm.Cockpit.HUDSelectionIndicator), "LateUpdate")]
+    private static class TargetBoxOrientationPatch
+    {
+        private static void Postfix(
+            Xwvm.Cockpit.HUDSelectionIndicator __instance,
+            bool ____playerShipPresent,
+            Camera ____playerCameraInstance,
+            Vector3 ____hudTargetViewPosition)
+        {
+            if (Instance == null || !Instance.InVr || !____playerShipPresent || ____playerCameraInstance == null ||
+                __instance.transform.localScale == Vector3.zero)
+            {
+                return;
+            }
+
+            Vector3 toTarget = ____hudTargetViewPosition - ____playerCameraInstance.transform.position;
+            float sqrMag = toTarget.sqrMagnitude;
+            if (sqrMag <= 1e-6f)
+            {
+                return;
+            }
+
+            Vector3 direction = toTarget / Mathf.Sqrt(sqrMag);
+            Transform reference = ____playerCameraInstance.transform.parent;
+            Vector3 up = reference != null ? reference.up : Vector3.up;
+            if (Mathf.Abs(Vector3.Dot(direction, up)) > 0.999f)
+            {
+                up = reference != null ? reference.forward : Vector3.forward;
+            }
+            __instance.transform.rotation = Quaternion.LookRotation(direction, up);
+        }
+    }
+
     [HarmonyPatch(typeof(Xwvm.UI.PlayerShipController), "ApplyOverTheShoulderCockpitMode")]
     private static class OverTheShoulderHudPatch
     {
